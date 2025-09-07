@@ -126,12 +126,22 @@ func Resolve(domain string, questionType uint16, options ...Option) string {
 			os.Exit(1)
 		}
 		if len(results) > 0 {
-			fmt.Printf("Cache hit for %s\n", domain)
+			// Check if we have records of the requested type in cache
+			var matchingResults []dns.ResourceRecord
 			for _, result := range results {
-				fmt.Printf("Name: %s\n", result.Name)
-				fmt.Printf("Address: %s\n", result.RDataParsed)
+				if result.Type == questionType {
+					matchingResults = append(matchingResults, result)
+				}
 			}
-			return results[0].RDataParsed
+
+			if len(matchingResults) > 0 {
+				fmt.Printf("Cache hit for %s\n", domain)
+				for _, result := range matchingResults {
+					fmt.Printf("Name: %s\n", result.Name)
+					fmt.Printf("Address: %s\n", result.RDataParsed)
+				}
+				return matchingResults[0].RDataParsed
+			}
 		}
 	}
 
@@ -157,7 +167,18 @@ func Resolve(domain string, questionType uint16, options ...Option) string {
 		flags := dns.HeaderFlagFromUint16(parsedResponse.Header.Flags)
 
 		if flags.HasError() {
-			fmt.Printf("The DNS server returned an error: %s\n", parsedResponse.Answers[0].RDataParsed)
+			errorMsg := "Unknown error"
+			if len(parsedResponse.Answers) > 0 {
+				errorMsg = parsedResponse.Answers[0].RDataParsed
+			}
+
+			// Handle NXDOMAIN error differently for AAAA records
+			if flags.RCode == dns.RCodeNameError && questionType == dns.TypeAAAA {
+				fmt.Printf("No IPv6 addresses (AAAA records) found for %s\n", domain)
+				return ""
+			}
+
+			fmt.Printf("The DNS server returned an error: %s\n", errorMsg)
 			os.Exit(1)
 		}
 
@@ -170,12 +191,13 @@ func Resolve(domain string, questionType uint16, options ...Option) string {
 			fmt.Printf("\nNon-authoritative answer:\n")
 			if parsedResponse.Answers[0].Type == dns.TypeCNAME {
 				fmt.Printf("%s	canonical name = %s.\n", parsedResponse.Answers[0].Name, parsedResponse.Answers[0].RDataParsed)
-				Resolve(parsedResponse.Answers[0].RDataParsed, dns.TypeA)
+				// If we get a CNAME, resolve it using the same questionType
+				return Resolve(parsedResponse.Answers[0].RDataParsed, questionType)
 			} else {
 				for _, answer := range parsedResponse.Answers {
 					fmt.Printf("Name: %s\n", answer.Name)
 					fmt.Printf("Address: %s\n", answer.RDataParsed)
-					cacheClient.Insert(domain, dns.TypeA, answer.RDataParsed, int(answer.TTL))
+					cacheClient.Insert(domain, questionType, answer.RDataParsed, int(answer.TTL))
 				}
 			}
 			break
@@ -186,13 +208,31 @@ func Resolve(domain string, questionType uint16, options ...Option) string {
 			continue
 		} else if parsedResponse.Header.NSCount > 0 {
 			if nsDomain := getRecord(parsedResponse.AuthorityRRs); nsDomain != "" {
+				// When resolving nameservers, always use IPv4 for compatibility
 				dnsServerIP = Resolve(nsDomain, dns.TypeA)
+				if dnsServerIP == "" {
+					fmt.Printf("No nameserver IP addresses found for %s\n", domain)
+					return ""
+				}
+			} else {
+				fmt.Printf("No nameserver found for %s\n", domain)
+				return ""
 			}
 		} else {
-			fmt.Printf("No answers found for %s\n", domain)
-			os.Exit(1)
+			// For AAAA lookups, some domains might not have IPv6 addresses
+			if questionType == dns.TypeAAAA {
+				fmt.Printf("No IPv6 addresses (AAAA records) found for %s\n", domain)
+			} else {
+				fmt.Printf("No answers found for %s\n", domain)
+			}
+			return ""
 		}
 	}
+
+	if len(parsedResponse.Answers) == 0 {
+		return ""
+	}
+
 	return parsedResponse.Answers[0].RDataParsed
 }
 
@@ -201,11 +241,25 @@ func Resolve(domain string, questionType uint16, options ...Option) string {
 //
 // It returns an empty string if no record of the given type is found.
 func getRecord(records []dns.ResourceRecord) string {
+	// First try to find A records (IPv4) as they're most common and widely supported
 	for _, record := range records {
-		switch record.Type {
-		case dns.TypeA, dns.TypeNS, dns.TypeCNAME:
+		if record.Type == dns.TypeA {
 			return record.RDataParsed
 		}
 	}
+
+	// Then look for other record types
+	for _, record := range records {
+		switch record.Type {
+		case dns.TypeAAAA, dns.TypeNS, dns.TypeCNAME:
+			return record.RDataParsed
+		}
+	}
+
+	// If no specific types are found but we have records, return the first one
+	if len(records) > 0 {
+		return records[0].RDataParsed
+	}
+
 	return ""
 }
