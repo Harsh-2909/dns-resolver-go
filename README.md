@@ -10,9 +10,10 @@
 DNS Resolver is a lightweight DNS resolver implemented in Go, designed for simplicity and efficiency.
 
 ## Features
-
+s 
 -   **DNS Query Resolution:** Resolves DNS queries using UDP.
 -   **IPv4 Support:** Capable of resolving IPv4 addresses.
+-   **IPv6 Support:** Capable of resolving IPv6 addresses.
 -   **Timeout Handling:** Includes timeout handling for queries to prevent blocking.
 -   **Caching:** Implements a caching mechanism to improve query response times.
 
@@ -45,10 +46,26 @@ To run the DNS resolver, use the following command:
 ./dns-resolver <domain>
 ```
 
-If you want to disable caching, use the `--no-cache` flag:
+#### Command-line Options
+
+The following command-line options are available:
 
 ```bash
+# Resolve with IPv4 addresses (default)
+./dns-resolver <domain>
+
+# Resolve with IPv6 addresses
+./dns-resolver <domain> --ipv6
+
+# Resolve with both IPv4 and IPv6 addresses
+./dns-resolver <domain> --all
+
+# Disable caching (can be combined with other options)
 ./dns-resolver <domain> --no-cache
+
+# Examples with combined options
+./dns-resolver <domain> --ipv6 --no-cache
+./dns-resolver <domain> --all --no-cache
 ```
 
 ### Testing
@@ -61,7 +78,6 @@ go test ./...
 
 ## Features to be added
 
--   **IPv6 Support:** Add support for IPv6 addresses.
 -   **DNS Query Resolution:** Add support for resolving DNS queries using TCP or HTTPS.
 
 ## Usage

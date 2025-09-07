@@ -62,6 +62,18 @@ func (rr *ResourceRecord) ToBytes() []byte {
 
 // ResourceRecordFromBytes creates a ResourceRecord from a byte slice.
 func ResourceRecordFromBytes(data []byte, messageBufs ...*bytes.Buffer) *ResourceRecord {
+	if len(data) == 0 {
+		return &ResourceRecord{
+			Name:        "",
+			Type:        0,
+			Class:       0,
+			TTL:         0,
+			RDLength:    0,
+			RData:       []byte{},
+			RDataParsed: "",
+		}
+	}
+
 	buf := bytes.NewBuffer(data)
 	var messageBuf *bytes.Buffer
 	if messageBufs != nil {
@@ -70,8 +82,22 @@ func ResourceRecordFromBytes(data []byte, messageBufs ...*bytes.Buffer) *Resourc
 
 	name := appendFromBufferUntilNull(buf)
 	nameLength := len(name) - 1
-	decodedName, err := DecodeName(string(name), messageBuf)
 
+	// Safety checks for data length
+	if nameLength+10 > len(data) {
+		fmt.Printf("Warning: ResourceRecord data too short\n")
+		return &ResourceRecord{
+			Name:        "",
+			Type:        0,
+			Class:       0,
+			TTL:         0,
+			RDLength:    0,
+			RData:       []byte{},
+			RDataParsed: "",
+		}
+	}
+
+	decodedName, err := DecodeName(string(name), messageBuf)
 	if err != nil {
 		fmt.Printf("Failed to decode the name: %v\n", err)
 	}
@@ -80,6 +106,13 @@ func ResourceRecordFromBytes(data []byte, messageBufs ...*bytes.Buffer) *Resourc
 	class := binary.BigEndian.Uint16(data[nameLength+2 : nameLength+4])
 	ttl := binary.BigEndian.Uint32(data[nameLength+4 : nameLength+8])
 	rdLength := binary.BigEndian.Uint16(data[nameLength+8 : nameLength+10])
+
+	// Check if RData length is valid
+	if nameLength+10+int(rdLength) > len(data) {
+		fmt.Printf("Warning: RData length exceeds data buffer size\n")
+		rdLength = uint16(len(data) - (nameLength + 10))
+	}
+
 	rData := data[nameLength+10 : nameLength+10+int(rdLength)] // 10 is the length of the fields before RData
 	rDataParsed, _ := parseRData(typ, rData, messageBuf)
 
